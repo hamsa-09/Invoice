@@ -1,5 +1,6 @@
-import { type ChangeEvent, useRef, useState, useEffect } from 'react';
+import { type CSSProperties, type ChangeEvent, useRef, useState, useEffect } from 'react';
 import {
+  Bold,
   Download,
   Edit3,
   Eye,
@@ -9,9 +10,11 @@ import {
   MoveDown,
   MoveUp,
   Plus,
+  Strikethrough,
   Table as TableIcon,
   Trash2,
   Type,
+  Underline,
 } from 'lucide-react';
 import ReactQuill from 'react-quill';
 import 'react-quill/dist/quill.snow.css';
@@ -55,12 +58,20 @@ type SectionKind =
 
 type FieldKind = 'input' | 'textarea' | 'checkbox' | 'radio';
 
+type TitleFormat = {
+  bold?: boolean;
+  color?: string;
+  strike?: boolean;
+  underline?: boolean;
+};
+
 type DocumentHeaderSection = {
   id: string;
   type: 'documentHeader';
   data: {
     logo: string;
     invoiceName: string;
+    invoiceNameFormat?: TitleFormat;
     date: string;
   };
 };
@@ -70,6 +81,7 @@ type IntroSection = {
   type: 'intro';
   data: {
     title: string;
+    titleFormat?: TitleFormat;
     proposedBy: string;
     proposedFor: string;
   };
@@ -79,6 +91,7 @@ type BulletListSection = {
   id: string;
   type: 'bulletList';
   title: string;
+  titleFormat?: TitleFormat;
   items: string[];
   content?: string;
 };
@@ -87,6 +100,7 @@ type CapabilitySection = {
   id: string;
   type: 'capabilities';
   title: string;
+  titleFormat?: TitleFormat;
   items: Array<{
     heading: string;
     description: string;
@@ -97,6 +111,7 @@ type TableSection = {
   id: string;
   type: 'table';
   title: string;
+  titleFormat?: TitleFormat;
   headers: string[];
   rows: string[][];
   note?: string;
@@ -127,6 +142,7 @@ type RichTextSection = {
   id: string;
   type: 'richText';
   title: string;
+  titleFormat?: TitleFormat;
   content: string;
 };
 
@@ -584,6 +600,37 @@ function itemsToListHtml(items: string[]) {
   return `<ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
 }
 
+function titleFormatStyle(format?: TitleFormat): CSSProperties {
+  const textDecorations = [
+    format?.underline ? 'underline' : '',
+    format?.strike ? 'line-through' : '',
+  ].filter(Boolean);
+
+  return {
+    color: format?.color || undefined,
+    fontWeight: format?.bold === false ? 400 : undefined,
+    textDecoration: textDecorations.length ? textDecorations.join(' ') : undefined,
+  };
+}
+
+function titleFormatHtml(value: string, format?: TitleFormat) {
+  const textDecorations = [
+    format?.underline ? 'underline' : '',
+    format?.strike ? 'line-through' : '',
+  ].filter(Boolean);
+  const styles = [
+    format?.color ? `color: ${escapeHtml(format.color)}` : '',
+    format?.bold === false ? 'font-weight: normal' : '',
+    textDecorations.length ? `text-decoration: ${textDecorations.join(' ')}` : '',
+  ].filter(Boolean);
+
+  if (!styles.length) {
+    return escapeHtml(value);
+  }
+
+  return `<span style="${styles.join('; ')}">${escapeHtml(value)}</span>`;
+}
+
 function sectionToWordHtml(section: EstimateSection) {
   if (section.type === 'documentHeader') {
     return `
@@ -592,7 +639,7 @@ function sectionToWordHtml(section: EstimateSection) {
         <div class="top-line"></div>
         <div class="header-grid">
           <div></div>
-          <h1>${escapeHtml(section.data.invoiceName)}</h1>
+          <h1>${titleFormatHtml(section.data.invoiceName, section.data.invoiceNameFormat)}</h1>
           <p><strong>Date:</strong> ${escapeHtml(section.data.date)}</p>
         </div>
       </div>`;
@@ -601,7 +648,7 @@ function sectionToWordHtml(section: EstimateSection) {
   if (section.type === 'intro') {
     return `
       <section>
-        <h2>${escapeHtml(section.data.title)}</h2>
+        <h2>${titleFormatHtml(section.data.title, section.data.titleFormat)}</h2>
         <p><strong>Proposed By:</strong><br />${linesToHtml(section.data.proposedBy)}</p>
         <p><strong>Proposed For:</strong><br />${linesToHtml(section.data.proposedFor)}</p>
       </section>`;
@@ -610,7 +657,7 @@ function sectionToWordHtml(section: EstimateSection) {
   if (section.type === 'bulletList') {
     return `
       <section>
-        <h3>${escapeHtml(section.title)}</h3>
+        <h3>${titleFormatHtml(section.title, section.titleFormat)}</h3>
         ${section.content || itemsToListHtml(section.items)}
       </section>`;
   }
@@ -618,7 +665,7 @@ function sectionToWordHtml(section: EstimateSection) {
   if (section.type === 'capabilities') {
     return `
       <section>
-        <h3>${escapeHtml(section.title)}</h3>
+        <h3>${titleFormatHtml(section.title, section.titleFormat)}</h3>
         ${section.items
           .map(
             (item) =>
@@ -633,7 +680,7 @@ function sectionToWordHtml(section: EstimateSection) {
   if (section.type === 'table') {
     return `
       <section>
-        <h3>${escapeHtml(section.title)}</h3>
+        <h3>${titleFormatHtml(section.title, section.titleFormat)}</h3>
         <table>
           <thead><tr>${section.headers
             .map((header) => `<th>${escapeHtml(header)}</th>`)
@@ -664,7 +711,7 @@ function sectionToWordHtml(section: EstimateSection) {
   if (section.type === 'richText') {
     return `
       <section>
-        <h3>${escapeHtml(section.title)}</h3>
+        <h3>${titleFormatHtml(section.title, section.titleFormat)}</h3>
         <div>${section.content}</div>
       </section>`;
   }
@@ -687,6 +734,7 @@ export default function InvoiceGenerator() {
   const [isPreview, setIsPreview] = useState(false);
   const [editingRichText, setEditingRichText] = useState<string | null>(null);
   const [editingBulletList, setEditingBulletList] = useState<string | null>(null);
+  const [activeTitleEditor, setActiveTitleEditor] = useState<string | null>(null);
   const printRef = useRef<HTMLDivElement | null>(null);
 
   // Ensure no pickers are left expanded on mount and avoid interfering with
@@ -700,6 +748,10 @@ export default function InvoiceGenerator() {
     const onDocClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
+      if (!target.closest('.title-format-editor')) {
+        setActiveTitleEditor(null);
+      }
+
       // If click is inside a picker, toolbar, or editor, don't close pickers
       if (
         target.closest('.ql-picker') ||
@@ -812,6 +864,103 @@ export default function InvoiceGenerator() {
       );
     };
     reader.readAsDataURL(file);
+  };
+
+  const renderTitleEditor = ({
+    editorKey,
+    value,
+    format,
+    onValueChange,
+    onFormatChange,
+    className,
+    wrapperClassName = 'relative w-full',
+  }: {
+    editorKey: string;
+    value: string;
+    format?: TitleFormat;
+    onValueChange: (value: string) => void;
+    onFormatChange: (format: TitleFormat) => void;
+    className: string;
+    wrapperClassName?: string;
+  }) => {
+    const isActive = activeTitleEditor === editorKey && !isPreview;
+    const isBold = format?.bold !== false;
+
+    const setFormat = (nextFormat: TitleFormat) => {
+      onFormatChange(nextFormat);
+    };
+
+    return (
+      <div className={wrapperClassName}>
+        {isActive && (
+          <div className="editor-control title-format-editor absolute -top-11 left-0 z-30 flex items-center gap-1 rounded-md border border-slate-200 bg-white p-1 shadow-lg">
+            <button
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setFormat({ ...format, bold: isBold ? false : true })}
+              className={`rounded p-1.5 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 ${
+                isBold ? 'bg-indigo-50 text-indigo-700' : ''
+              }`}
+              title="Bold"
+              type="button"
+            >
+              <Bold size={14} />
+            </button>
+            <button
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setFormat({ ...format, strike: !format?.strike })}
+              className={`rounded p-1.5 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 ${
+                format?.strike ? 'bg-indigo-50 text-indigo-700' : ''
+              }`}
+              title="Strikethrough"
+              type="button"
+            >
+              <Strikethrough size={14} />
+            </button>
+            <button
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setFormat({ ...format, underline: !format?.underline })}
+              className={`rounded p-1.5 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 ${
+                format?.underline ? 'bg-indigo-50 text-indigo-700' : ''
+              }`}
+              title="Underline"
+              type="button"
+            >
+              <Underline size={14} />
+            </button>
+            <input
+              type="color"
+              value={format?.color || '#1f2937'}
+              onMouseDown={(event) => event.stopPropagation()}
+              onChange={(event) => setFormat({ ...format, color: event.target.value })}
+              className="h-7 w-8 cursor-pointer rounded border border-slate-200 bg-white p-0.5"
+              title="Title color"
+            />
+            {format?.color && (
+              <button
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  const { color, ...rest } = format;
+                  setFormat(rest);
+                }}
+                className="rounded px-2 py-1 text-xs font-bold text-slate-500 hover:bg-slate-100"
+                type="button"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        )}
+        <input
+          disabled={isPreview}
+          className={`${className} title-format-editor`}
+          style={titleFormatStyle(format)}
+          value={value}
+          onClick={() => setActiveTitleEditor(editorKey)}
+          onFocus={() => setActiveTitleEditor(editorKey)}
+          onChange={(event) => onValueChange(event.target.value)}
+        />
+      </div>
+    );
   };
 
   const exportPDF = async () => {
@@ -981,24 +1130,37 @@ export default function InvoiceGenerator() {
             <div className="mt-1 border-t-2 border-slate-700 pt-2">
               <div className="grid grid-cols-3 items-start">
                 <div />
-                <input
-                  disabled={isPreview}
-                  className="mx-auto w-full bg-transparent text-center text-[18px] font-bold text-slate-800 outline-none"
-                  value={section.data.invoiceName}
-                  onChange={(event) =>
+                {renderTitleEditor({
+                  editorKey: `${section.id}-invoice-name`,
+                  value: section.data.invoiceName,
+                  format: section.data.invoiceNameFormat,
+                  className:
+                    'mx-auto w-full bg-transparent text-center text-[18px] font-bold text-slate-800 outline-none',
+                  onValueChange: (value) =>
                     updateSection(page.id, section.id, (currentSection) =>
                       currentSection.type === 'documentHeader'
                         ? {
                             ...currentSection,
                             data: {
                               ...currentSection.data,
-                              invoiceName: event.target.value,
+                              invoiceName: value,
                             },
                           }
                         : currentSection,
-                    )
-                  }
-                />
+                    ),
+                  onFormatChange: (format) =>
+                    updateSection(page.id, section.id, (currentSection) =>
+                      currentSection.type === 'documentHeader'
+                        ? {
+                            ...currentSection,
+                            data: {
+                              ...currentSection.data,
+                              invoiceNameFormat: format,
+                            },
+                          }
+                        : currentSection,
+                    ),
+                })}
                 <label className="flex justify-end gap-1 text-[12px] font-bold">
                   Date:
                   <input
@@ -1027,21 +1189,31 @@ export default function InvoiceGenerator() {
 
         {section.type === 'intro' && (
           <div className="font-serif">
-            <input
-              disabled={isPreview}
-              className="mb-1 w-full bg-transparent text-[20px] font-bold text-slate-800 outline-none"
-              value={section.data.title}
-              onChange={(event) =>
+            {renderTitleEditor({
+              editorKey: `${section.id}-intro-title`,
+              value: section.data.title,
+              format: section.data.titleFormat,
+              className:
+                'mb-1 w-full bg-transparent text-[20px] font-bold text-slate-800 outline-none',
+              onValueChange: (value) =>
                 updateSection(page.id, section.id, (currentSection) =>
                   currentSection.type === 'intro'
                     ? {
                         ...currentSection,
-                        data: { ...currentSection.data, title: event.target.value },
+                        data: { ...currentSection.data, title: value },
                       }
                     : currentSection,
-                )
-              }
-            />
+                ),
+              onFormatChange: (format) =>
+                updateSection(page.id, section.id, (currentSection) =>
+                  currentSection.type === 'intro'
+                    ? {
+                        ...currentSection,
+                        data: { ...currentSection.data, titleFormat: format },
+                      }
+                    : currentSection,
+                ),
+            })}
             <div className="mb-3 max-w-[430px]">
               <div className="text-[12px] font-bold">Proposed By:</div>
               <textarea
@@ -1092,18 +1264,26 @@ export default function InvoiceGenerator() {
         {section.type === 'bulletList' && (
           <div className="font-serif group">
             <div className="flex items-center justify-between mb-3">
-              <input
-                disabled={isPreview}
-                className="flex-1 bg-transparent text-[14px] font-bold text-slate-800 outline-none border-b border-slate-300 pb-2"
-                value={section.title}
-                onChange={(event) =>
+              {renderTitleEditor({
+                editorKey: `${section.id}-bullet-title`,
+                value: section.title,
+                format: section.titleFormat,
+                wrapperClassName: 'relative flex-1',
+                className:
+                  'w-full bg-transparent text-[14px] font-bold text-slate-800 outline-none border-b border-slate-300 pb-2',
+                onValueChange: (value) =>
                   updateSection(page.id, section.id, (currentSection) =>
                     currentSection.type === 'bulletList'
-                      ? { ...currentSection, title: event.target.value }
+                      ? { ...currentSection, title: value }
                       : currentSection,
-                  )
-                }
-              />
+                  ),
+                onFormatChange: (format) =>
+                  updateSection(page.id, section.id, (currentSection) =>
+                    currentSection.type === 'bulletList'
+                      ? { ...currentSection, titleFormat: format }
+                      : currentSection,
+                  ),
+              })}
               {!isPreview && (
                 <button
                   onClick={() => setEditingBulletList(section.id)}
@@ -1169,18 +1349,25 @@ export default function InvoiceGenerator() {
 
         {section.type === 'capabilities' && (
           <div className="font-serif">
-            <input
-              disabled={isPreview}
-              className="mb-1.5 w-full bg-transparent text-[14px] font-bold text-slate-800 outline-none"
-              value={section.title}
-              onChange={(event) =>
+            {renderTitleEditor({
+              editorKey: `${section.id}-capabilities-title`,
+              value: section.title,
+              format: section.titleFormat,
+              className:
+                'mb-1.5 w-full bg-transparent text-[14px] font-bold text-slate-800 outline-none',
+              onValueChange: (value) =>
                 updateSection(page.id, section.id, (currentSection) =>
                   currentSection.type === 'capabilities'
-                    ? { ...currentSection, title: event.target.value }
+                    ? { ...currentSection, title: value }
                     : currentSection,
-                )
-              }
-            />
+                ),
+              onFormatChange: (format) =>
+                updateSection(page.id, section.id, (currentSection) =>
+                  currentSection.type === 'capabilities'
+                    ? { ...currentSection, titleFormat: format }
+                    : currentSection,
+                ),
+            })}
             <div className="space-y-2">
               {section.items.map((item, itemIndex) => (
                 <div key={`${section.id}-${itemIndex}`} className="flex gap-2">
@@ -1280,18 +1467,25 @@ export default function InvoiceGenerator() {
 
         {section.type === 'table' && (
           <div className="font-serif">
-            <input
-              disabled={isPreview}
-              className="mb-1.5 w-full bg-transparent text-[14px] font-bold text-slate-800 outline-none"
-              value={section.title}
-              onChange={(event) =>
+            {renderTitleEditor({
+              editorKey: `${section.id}-table-title`,
+              value: section.title,
+              format: section.titleFormat,
+              className:
+                'mb-1.5 w-full bg-transparent text-[14px] font-bold text-slate-800 outline-none',
+              onValueChange: (value) =>
                 updateSection(page.id, section.id, (currentSection) =>
                   currentSection.type === 'table'
-                    ? { ...currentSection, title: event.target.value }
+                    ? { ...currentSection, title: value }
                     : currentSection,
-                )
-              }
-            />
+                ),
+              onFormatChange: (format) =>
+                updateSection(page.id, section.id, (currentSection) =>
+                  currentSection.type === 'table'
+                    ? { ...currentSection, titleFormat: format }
+                    : currentSection,
+                ),
+            })}
             <table className="w-full border-collapse text-[12px]">
               <thead>
                 <tr className="bg-[#2f5f91] text-white">
@@ -1639,18 +1833,26 @@ export default function InvoiceGenerator() {
         {section.type === 'richText' && (
           <div className="font-serif group">
             <div className="flex items-center justify-between mb-3">
-              <input
-                disabled={isPreview}
-                className="flex-1 bg-transparent text-[14px] font-bold text-slate-800 outline-none border-b border-slate-300 pb-2"
-                value={section.title}
-                onChange={(event) =>
+              {renderTitleEditor({
+                editorKey: `${section.id}-rich-title`,
+                value: section.title,
+                format: section.titleFormat,
+                wrapperClassName: 'relative flex-1',
+                className:
+                  'w-full bg-transparent text-[14px] font-bold text-slate-800 outline-none border-b border-slate-300 pb-2',
+                onValueChange: (value) =>
                   updateSection(page.id, section.id, (currentSection) =>
                     currentSection.type === 'richText'
-                      ? { ...currentSection, title: event.target.value }
+                      ? { ...currentSection, title: value }
                       : currentSection,
-                  )
-                }
-              />
+                  ),
+                onFormatChange: (format) =>
+                  updateSection(page.id, section.id, (currentSection) =>
+                    currentSection.type === 'richText'
+                      ? { ...currentSection, titleFormat: format }
+                      : currentSection,
+                  ),
+              })}
               {!isPreview && !section.content && (
                 <button
                   onClick={() => setEditingRichText(section.id)}
